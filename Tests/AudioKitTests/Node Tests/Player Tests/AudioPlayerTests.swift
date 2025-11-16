@@ -129,6 +129,51 @@ class AudioPlayerTests: XCTestCase {
         testMD5(audio)
     }
 
+    func testSynchronizedPlayback() {
+        guard let url = Bundle.module.url(forResource: "TestResources/12345", withExtension: "wav") else {
+            XCTFail("Didn't get test file")
+            return
+        }
+
+        let engine = AudioEngine()
+        let player1 = AudioPlayer()
+        let player2 = AudioPlayer()
+        let mixer = Mixer()
+        player1.volume = 0.1
+        player2.volume = 0.1
+        mixer.addInput(player1)
+        mixer.addInput(player2)
+        engine.output = mixer
+
+        let playbackDelay: Double = 0.1
+        let duration = 5.0 + playbackDelay
+        let audio = engine.startTest(totalDuration: duration)
+
+        do {
+            try player1.load(url: url)
+            try player2.load(url: url)
+        } catch let error as NSError {
+            Log(error, type: .error)
+            XCTFail(error.description)
+        }
+
+        let now = engine.avEngine.outputNode.lastRenderTime
+        guard let now else {
+            return XCTFail("Engine doesn't have a lastRenderTime.")
+        }
+        let startTime = AVAudioTime(
+            sampleTime: now.sampleTime + Int64(playbackDelay * now.sampleRate),
+            atRate: now.sampleRate
+        )
+
+        player1.playSynchronized(at: startTime)
+        player2.playSynchronized(at: startTime)
+        audio.append(engine.render(duration: duration))
+        engine.stop()
+
+        testMD5(audio)
+    }
+
     func testVolume() {
         guard let url = Bundle.module.url(forResource: "TestResources/12345", withExtension: "wav"),
               let file = try? AVAudioFile(forReading: url)

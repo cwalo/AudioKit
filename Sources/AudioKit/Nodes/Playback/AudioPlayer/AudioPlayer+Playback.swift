@@ -45,6 +45,64 @@ public extension AudioPlayer {
         }
     }
 
+    /// Play at a specific sample time in the audio engine's timeline for sample-accurate synchronization.
+    ///
+    /// This method differs from `play(at:)` by correctly scheduling playback to the engine's timeline,
+    /// enabling sample-accurate synchronization across multiple AudioPlayer instances.
+    ///
+    /// Synchronizing multiple tracks:
+    /// ```swift
+    /// let now = engine.avEngine.outputNode.lastRenderTime!
+    /// let syncTime = AVAudioTime(
+    ///     sampleTime: now.sampleTime + Int64(0.1 * now.sampleRate),
+    ///     atRate: now.sampleRate
+    /// )
+    ///
+    /// player1.playSynchronized(at: syncTime)
+    /// player2.playSynchronized(at: syncTime)
+    /// player3.playSynchronized(at: syncTime)
+    /// ```
+    /// - Parameters:
+    ///   - from: What time in the file to start playback
+    ///   - to: What time in the file to end playback
+    ///   - at: Sample time in the engine's timeline to start playback. Use the same AVAudioTime across multiple players for sample-accurate synchronization. Pass nil to start immediately.
+    ///   - completionCallbackType: Constants that specify when the completion handler must be invoked.
+    func playSynchronized(
+        from startTime: TimeInterval? = nil,
+        to endTime: TimeInterval? = nil,
+        at anchorTime: AVAudioTime? = nil,
+        completionCallbackType: AVAudioPlayerNodeCompletionCallbackType = .dataPlayedBack)
+    {
+        guard let engine = playerNode.engine else {
+            Log("🛑 Error: AudioPlayer must be attached before playback.", type: .error)
+            return
+        }
+
+        guard engine.isRunning else {
+            Log("🛑 Error: AudioPlayer's engine must be running before playback.", type: .error)
+            return
+        }
+
+        guard status != .playing else { return }
+
+        editStartTime = startTime ?? editStartTime
+        editEndTime = endTime ?? editEndTime
+
+        if let nodeTime = playerNode.lastRenderTime, let anchorTime {
+            timeBeforePlay = anchorTime.timeIntervalSince(otherTime: nodeTime) ?? 0
+        } else if let playerTime = playerTime {
+            timeBeforePlay = playerTime
+        }
+
+        if status == .paused {
+            resume()
+        } else {
+            schedule(at: nil, completionCallbackType: completionCallbackType)
+            playerNode.play(at: anchorTime)
+            status = .playing
+        }
+    }
+
     /// Pauses audio player. Calling play() will resume playback.
     func pause() {
         guard status == .playing else { return }
